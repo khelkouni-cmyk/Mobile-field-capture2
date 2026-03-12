@@ -1,2 +1,2 @@
-# Mobile-field-capture2
+# Mobile-field-capture app
 Mobile Field Capture App
