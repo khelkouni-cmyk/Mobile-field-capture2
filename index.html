@@ -1,0 +1,270 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Mobile Field Capture Tool</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+
+body{
+margin:0;
+font-family:Arial;
+background:#111;
+color:white;
+text-align:center;
+}
+
+video{
+width:100%;
+background:black;
+}
+
+input,select{
+width:90%;
+padding:12px;
+margin:10px;
+font-size:18px;
+border-radius:8px;
+border:none;
+}
+
+button{
+width:90%;
+padding:16px;
+margin:10px;
+font-size:20px;
+border:none;
+border-radius:10px;
+}
+
+.photo{background:#2196F3;color:white;}
+.rec{background:#E91E63;color:white;}
+.stop{background:#F44336;color:white;}
+.export{background:#4CAF50;color:white;}
+
+</style>
+
+</head>
+
+<body>
+
+<h2>Mobile Field Capture Tool</h2>
+
+<input id="siteId" placeholder="Enter Site ID">
+
+<select id="mode">
+<option value="ID">ID</option>
+<option value="OD">OD</option>
+</select>
+
+<video id="video" autoplay playsinline muted></video>
+
+<button class="photo" onclick="takePhoto()">📷 PHOTO</button>
+
+<button class="rec" onclick="startRec()">🎥 REC</button>
+
+<button class="stop" onclick="stopRec()">⏹ STOP</button>
+
+<button class="export" onclick="exportZip()">📦 EXPORT ZIP</button>
+
+<script>
+
+/* SOUND */
+
+const shutterSound = new Audio("https://actions.google.com/sounds/v1/camera/camera_shutter_click_01.mp3");
+const recStartSound = new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+const recStopSound = new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+
+/* VARIABLES */
+
+let video=document.getElementById("video")
+let stream
+let recorder
+let chunks=[]
+let captures=[]
+let gps={lat:0,lon:0}
+let photoCount=0
+let videoCount=0
+
+/* CAMERA */
+
+navigator.mediaDevices.getUserMedia({
+video:{facingMode:"environment"},
+audio:true
+}).then(function(s){
+
+stream=s
+video.srcObject=s
+
+})
+
+/* GPS */
+
+navigator.geolocation.watchPosition(function(pos){
+
+gps.lat=pos.coords.latitude
+gps.lon=pos.coords.longitude
+
+})
+
+/* STAMP PHOTO */
+
+function stampCanvas(){
+
+const canvas=document.createElement("canvas")
+const ctx=canvas.getContext("2d")
+
+canvas.width=video.videoWidth
+canvas.height=video.videoHeight
+
+ctx.drawImage(video,0,0)
+
+const site=document.getElementById("siteId").value || "SITE"
+const time=new Date().toLocaleString()
+
+ctx.fillStyle="rgba(0,0,0,0.5)"
+ctx.fillRect(0,canvas.height-120,canvas.width,120)
+
+ctx.fillStyle="white"
+ctx.font="28px Arial"
+
+ctx.fillText("Site: "+site,20,canvas.height-80)
+ctx.fillText("GPS: "+gps.lat.toFixed(6)+","+gps.lon.toFixed(6),20,canvas.height-50)
+ctx.fillText(time,20,canvas.height-20)
+
+return canvas
+
+}
+
+/* TAKE PHOTO */
+
+function takePhoto(){
+
+shutterSound.play()
+
+const mode=document.getElementById("mode").value
+
+photoCount++
+
+const canvas=stampCanvas()
+
+canvas.toBlob(function(blob){
+
+let name=mode+"_photo"+photoCount+".jpg"
+
+captures.push({
+folder:mode,
+name:name,
+blob:blob,
+gps:gps.lat+","+gps.lon,
+time:new Date().toISOString()
+})
+
+},"image/jpeg")
+
+}
+
+/* VIDEO RECORD */
+
+function startRec(){
+
+recStartSound.play()
+
+chunks=[]
+
+recorder=new MediaRecorder(stream)
+
+recorder.ondataavailable=function(e){
+
+chunks.push(e.data)
+
+}
+
+recorder.start()
+
+}
+
+/* STOP VIDEO */
+
+function stopRec(){
+
+recStopSound.play()
+
+const mode=document.getElementById("mode").value
+
+videoCount++
+
+recorder.stop()
+
+recorder.onstop=function(){
+
+const blob=new Blob(chunks,{type:"video/webm"})
+
+let name=mode+"_video"+videoCount+".webm"
+
+captures.push({
+folder:mode,
+name:name,
+blob:blob,
+gps:gps.lat+","+gps.lon,
+time:new Date().toISOString()
+})
+
+}
+
+}
+
+/* EXPORT ZIP */
+
+async function exportZip(){
+
+const zip=new JSZip()
+
+const idFolder=zip.folder("ID")
+const odFolder=zip.folder("OD")
+
+let report=""
+
+captures.forEach(function(file){
+
+if(file.folder==="ID"){
+
+idFolder.file(file.name,file.blob)
+report+="ID/"+file.name+" | "+file.gps+" | "+file.time+"\\n"
+
+}else{
+
+odFolder.file(file.name,file.blob)
+report+="OD/"+file.name+" | "+file.gps+" | "+file.time+"\\n"
+
+}
+
+})
+
+zip.file("report.txt",report)
+
+const site=document.getElementById("siteId").value || "SITE"
+
+zip.generateAsync({type:"blob"}).then(function(content){
+
+const a=document.createElement("a")
+
+a.href=URL.createObjectURL(content)
+a.download=site+"_package.zip"
+
+a.click()
+
+})
+
+}
+
+</script>
+
+</body>
+</html>
+
